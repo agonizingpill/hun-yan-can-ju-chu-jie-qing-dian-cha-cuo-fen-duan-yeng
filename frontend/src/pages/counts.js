@@ -7,6 +7,11 @@ import {pill} from '../components/pill.js';
 import {portion} from '../components/portion.js';
 import {probability} from '../components/probability.js';
 
+function voteRatio(item) {
+  return item.complete ? probability(item.votes,item.total)
+    : status('收票 '+item.collected+'/'+item.total+'，票齐后显示完整票比');
+}
+
 export async function counts(root,role) {
   const entry=el('section',{class:'action'});
   const statement=el('section',{class:'ledger'});
@@ -20,7 +25,7 @@ export async function counts(root,role) {
         const link=layout.placements.find(line=>line.code===item.placement_code);
         return el('details',{class:'ticket'},el('summary',{},item.code+' · '+(link?.case_code || item.placement_code)
           +' · '+item.missing+' 缺件'),portion([link?.outbound_count,item.table_count,item.return_count]),
-          pill(segments,item.model_segment),probability(item.votes));
+          pill(segments,item.model_segment),voteRatio(item));
       }):status('清点签入后显示现场读数和票比。'));
     if(!mayWrite(role)||!assignments.length) {
       entry.append(status('可清点的箱须先签收且没有差错锁。'));
@@ -38,17 +43,24 @@ export async function counts(root,role) {
       const queued=await room.proposal({placement_code:selected.code,...numbers});
       const review=await room.result(queued.token,item=>{
         if(item.status==='queued') output.replaceChildren(status('等候分段判别'));
+        if(item.status==='collecting') output.replaceChildren(status('收票 '+item.collected+'/'+item.total+'，等待领先段锁定'));
       });
-      if(review.status!=='ready') throw new Error(review.detail);
+      if(!review.result) throw new Error(review.detail||'计算未完成');
       const prediction=review.result;
+      const note=status('已收 '+prediction.collected+'/'+prediction.total+' 票，领先段余票无法反超；票齐后显示完整票比');
       output.replaceChildren(el('h3',{},'分段票比'),portion([selected.outbound_count,numbers.table_count,numbers.return_count]),
-        pill(segments,prediction.model_segment),probability(prediction.votes),
+        pill(segments,prediction.model_segment),
+        review.status==='ready'?probability(prediction.votes,prediction.total):note,
         el('p',{class:'mono'},prediction.model+' · 留出 '+prediction.holdout.holdout+' 条'),
         action('sign-count',[input('code','清点单号',{placeholder:'CT-1124-A08'})],'签入清点单',async values=>{
           const record=await room.sign({code:values.get('code'),token:queued.token});
           if(record.missing) desk.issue='LOSS-'+record.code.slice(0,21);
           await load(record.code+(record.missing ? ' 缺 '+record.missing+' 件，已锁箱。':' 已平衡结单。'));
         }));
+      if(review.status!=='ready')
+        room.result(queued.token,()=>{},{early:false}).then(done=>{
+          if(done.status==='ready') note.replaceWith(probability(done.result.votes,done.result.total));
+        }).catch(()=>{});
     }));
   }
   root.replaceChildren(titleBlock('曼禾 · 分段清点','按出借到回收复核','记录席间和回收实数，再用影像清点特征估计可能出错的交接段。'),

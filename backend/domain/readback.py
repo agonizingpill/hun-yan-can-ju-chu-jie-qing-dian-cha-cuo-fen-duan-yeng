@@ -1,9 +1,11 @@
 from fastapi import HTTPException
 from sqlalchemy import select
 
+from core import queueing
 from core.db import transaction
 from domain.evidence_tables import counts, issues
 from domain.labels import IssueState
+from domain.learning import VOTES
 from domain.manifest import banquet_tables,cases,placements
 
 
@@ -36,7 +38,19 @@ def layout():
 
 def frames():
     with transaction() as conn:
-        return all_rows(conn,counts)
+        rows=all_rows(conn,counts)
+    live=queueing.live([row['compute_token'] for row in rows])
+    for row in rows:
+        doc=live.get(row['compute_token']) or {}
+        gathered=doc.get('collected')
+        if gathered is None:
+            gathered=sum(row['votes'].values())
+        else:
+            row['votes']=doc.get('votes',row['votes'])
+        row['total']=doc.get('total',VOTES)
+        row['collected']=gathered
+        row['complete']=doc.get('status')=='ready' or gathered>=row['total']
+    return rows
 
 
 def exceptions():

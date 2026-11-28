@@ -13,11 +13,12 @@ export async function request(path, data) {
   return payload;
 }
 
-export async function awaitCompute(token, report) {
+export async function awaitCompute(token, report, {early = true} = {}) {
   for (let i = 0; i < 40; i++) {
     const data = await request('/compute/' + token);
     report(data);
-    if (data.status !== 'queued') return data;
+    if (data.status !== 'queued' && data.status !== 'collecting') return data;
+    if (early && data.decided) return data;
     await new Promise(resolve => setTimeout(resolve, 250));
   }
   throw new Error('计算仍在排队，可回到工作页继续查询任务号');

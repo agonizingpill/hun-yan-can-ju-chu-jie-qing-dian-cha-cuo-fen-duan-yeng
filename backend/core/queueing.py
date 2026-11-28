@@ -8,15 +8,37 @@ from core.config import REDIS_URL
 
 broker = Redis.from_url(REDIS_URL, decode_responses=True)
 QUEUE = 'compute_requests'
+TTL = 86400
 
 def submit(user, payload):
     token = uuid4().hex
     item = {'token': token, 'owner': user['sub'], 'input': payload}
     with broker.pipeline() as pipe:
-        pipe.set(f'compute:{token}', json.dumps({'owner': user['sub'], 'status': 'queued'}), ex=86400)
+        pipe.set(f'compute:{token}', json.dumps({'owner': user['sub'], 'status': 'queued'}), ex=TTL)
         pipe.rpush(QUEUE, json.dumps(item))
         pipe.execute()
     return {'token': token, 'status': 'queued'}
+
+def save(token, doc):
+    broker.set(f'compute:{token}', json.dumps(doc, allow_nan=False), ex=TTL)
+
+def cast(token, index, segment):
+    with broker.pipeline() as pipe:
+        pipe.hsetnx(f'votes:{token}', index, segment)
+        pipe.expire(f'votes:{token}', TTL)
+        pipe.execute()
+
+def ledger(token):
+    return {int(index): segment for index, segment in broker.hgetall(f'votes:{token}').items()}
+
+def live(tokens):
+    if not tokens:
+        return {}
+    with broker.pipeline() as pipe:
+        for token in tokens:
+            pipe.get(f'compute:{token}')
+        raws = pipe.execute()
+    return {token: json.loads(raw) for token, raw in zip(tokens, raws) if raw}
 
 def view(user, token):
     raw = broker.get(f'compute:{token}')
@@ -29,6 +51,6 @@ def view(user, token):
 
 def result(user, token):
     data = view(user, token)
-    if data['status'] != 'ready':
-        raise HTTPException(409, detail='等待计算完成后再提交')
+    if not data.get('decided') or 'result' not in data:
+        raise HTTPException(409, detail='票决尚未落定，待领先段锁定或票齐后再签入')
     return data

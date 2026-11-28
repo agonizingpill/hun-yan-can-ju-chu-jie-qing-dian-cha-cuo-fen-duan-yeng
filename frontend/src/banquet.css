@@ -26,7 +26,7 @@
 .cutline div:last-child { border-right:0 }
 .cutline strong { display:block; font:500 clamp(.9rem,2vw,1.65rem) var(--mono); }
 .result { border-top:3px solid var(--accent); padding-top:10px; margin-top:14px; animation:entry .25s both; }
-.votes { display:grid; grid-template-columns:100px 1fr 52px; gap:5px; margin-block:12px; }
+.votes { display:grid; grid-template-columns:100px 1fr auto; gap:5px; margin-block:12px; }
 .votes meter { width:100%; accent-color:var(--accent) }
 .ticket { border:1px solid var(--line); margin-bottom:8px; padding:8px; }
 .callout { border-left:3px solid var(--accent); padding:8px; background:var(--tint); margin:10px 0; }

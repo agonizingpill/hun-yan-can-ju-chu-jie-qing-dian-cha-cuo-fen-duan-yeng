@@ -32,13 +32,21 @@ def probe(form,user):
 
 
 def certify(form,user):
-    job=result(user,form.token)
-    raw=job['input']['counts']
-    label=job['result']
     with transaction() as conn:
+        prior=all_rows(conn,counts,counts.c.compute_token==form.token)
+        if prior:
+            return prior[0]
+        job=result(user,form.token)
+        raw=job['input']['counts']
+        label=job['result']
         placement=one(conn,placements,raw['placement_code'])
         item=one(conn,cases,placement['case_code'],lock=True)
+        again=all_rows(conn,counts,counts.c.compute_token==form.token)
+        if again:
+            return again[0]
         check(item,raw,placement)
+        if all_rows(conn,counts,counts.c.code==form.code):
+            raise HTTPException(409,'清点单号已用于其他计算')
         missing=item['capacity']-raw['return_count']
         conn.execute(counts.insert().values(code=form.code,**raw,missing=missing,
             model_segment=label['model_segment'],votes=label['votes'],compute_token=form.token,signed_by=user['sub']))
